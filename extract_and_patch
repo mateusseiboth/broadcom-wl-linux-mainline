@@ -9,9 +9,9 @@ rm -rf hybrid-v35_64-nodebug-pcoem-6_30_223_271
 mkdir hybrid-v35_64-nodebug-pcoem-6_30_223_271
 tar xf hybrid-v35_64-nodebug-pcoem-6_30_223_271.tar.gz -C hybrid-v35_64-nodebug-pcoem-6_30_223_271
 
-SCRIPTPATH="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 ; pwd -P )"
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 apply_patch() {
-    patch -Np1 -i "$SCRIPTPATH/patches/$1"
+    patch -Np1 -i "$SCRIPT_DIR/patches/$1"
 }
 
 cd hybrid-v35_64-nodebug-pcoem-6_30_223_271
