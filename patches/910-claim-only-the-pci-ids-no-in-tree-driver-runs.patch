@@ -1,0 +1,49 @@
+From: LineageOS for PCs
+Subject: [PATCH] wl: claim only the PCI ids no in-tree driver runs
+
+The stock table matched every network controller (PCI class 0x0280): the module loaded
+for any Wi-Fi card (Intel, Realtek) and raced brcmfmac and brcmsmac on the Broadcom ones.
+The table now lists the chips only wl drives: BCM4311/4312/4321/4322 (ssb, their b43
+firmware cannot be shipped), BCM4331, BCM43142, BCM43217, BCM43131, BCM4352, BCM4360.
+---
+--- a/src/wl/sys/wl_linux.c
++++ b/src/wl/sys/wl_linux.c
+@@ -172,10 +172,36 @@
+ MODULE_DESCRIPTION("Broadcom-wl wireless driver [unmaintained, out-of-tree]");
+ MODULE_LICENSE("MIXED/Proprietary");
+ 
++/*
++ * The PCI ids this driver claims. The stock table matched every network controller (class 0x0280),
++ * Intel and Realtek Wi-Fi included, so the module loaded for any Wi-Fi card. Only the chips that no
++ * in-tree driver runs well are listed: the cards brcmfmac (PCIe parts such as 4350, 4356, 43602) and
++ * brcmsmac (4313, 43224, 43225, 43227, 43228) drive are left to them.
++ */
++#define WL_PCI_DEVICE(id) { PCI_DEVICE(PCI_VENDOR_ID_BROADCOM, id) }
++
+ static struct pci_device_id wl_id_table[] =
+ {
+-	{ PCI_ANY_ID, PCI_ANY_ID, PCI_ANY_ID, PCI_ANY_ID,
+-	PCI_CLASS_NETWORK_OTHER << 8, 0xffff00, 0 },
++	WL_PCI_DEVICE(0x4311),	/* BCM4311 */
++	WL_PCI_DEVICE(0x4312),	/* BCM4311 a/b/g */
++	WL_PCI_DEVICE(0x4315),	/* BCM4312 */
++	WL_PCI_DEVICE(0x4328),	/* BCM4321 a/b/g/n */
++	WL_PCI_DEVICE(0x4329),	/* BCM4321 2.4 GHz */
++	WL_PCI_DEVICE(0x432a),	/* BCM4321 5 GHz */
++	WL_PCI_DEVICE(0x432b),	/* BCM4322 a/b/g/n */
++	WL_PCI_DEVICE(0x432c),	/* BCM4322 2.4 GHz */
++	WL_PCI_DEVICE(0x432d),	/* BCM4322 5 GHz */
++	WL_PCI_DEVICE(0x4331),	/* BCM4331 */
++	WL_PCI_DEVICE(0x4360),	/* BCM4360 */
++	WL_PCI_DEVICE(0x4365),	/* BCM43142 */
++	WL_PCI_DEVICE(0x43a0),	/* BCM4360 802.11ac */
++	WL_PCI_DEVICE(0x43a1),	/* BCM4360 2.4 GHz */
++	WL_PCI_DEVICE(0x43a2),	/* BCM4360 5 GHz */
++	WL_PCI_DEVICE(0x43a9),	/* BCM43217 */
++	WL_PCI_DEVICE(0x43aa),	/* BCM43131 */
++	WL_PCI_DEVICE(0x43b1),	/* BCM4352 802.11ac */
++	WL_PCI_DEVICE(0x43b2),	/* BCM4352 2.4 GHz */
++	WL_PCI_DEVICE(0x43b3),	/* BCM4352 5 GHz */
+ 	{ 0 }
+ };
+ 

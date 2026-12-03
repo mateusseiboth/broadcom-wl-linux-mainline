@@ -45,3 +45,5 @@ fi
 apply_patch 900-fixup-gcc-detection-logic.patch
 apply_patch 901-remove-already-backported-eth_hw_addr_set-shim.patch
 apply_patch 902-fix-linux65-ubsan-warnings.patch
+apply_patch 910-claim-only-the-pci-ids-no-in-tree-driver-runs.patch
+apply_patch 911-name-the-interface-wlan0.patch
