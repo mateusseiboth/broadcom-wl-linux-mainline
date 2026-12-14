@@ -1,0 +1,93 @@
+From: LineageOS for PCs
+Subject: [PATCH] wl: scan only the channels cfg80211 asks for
+
+wl_cfg80211_scan() sent WLC_SCAN with a bare SSID, so the firmware scanned every channel even for
+a one channel request, which stalls the connected link for seconds. Send a wl_scan_params_t with
+the request's channels as chanspecs. A request without channels stays a full scan.
+---
+--- a/src/include/wlioctl.h
++++ b/src/include/wlioctl.h
+@@ -150,6 +150,23 @@
+ 	wl_assoc_params_t params;	
+ } wl_join_params_t;
+ 
++/* WLC_SCAN argument. Same layout as brcmf_scan_params_le (brcmfmac fwil_types.h) and the
++ * wl_scan_params_t of Broadcom's wl utility: a bare wlc_ssid_t is the 36 byte prefix. */
++typedef struct wl_scan_params {
++	wlc_ssid_t ssid;		
++	struct ether_addr bssid;	
++	int8 bss_type;			
++	int8 scan_type;			
++	int32 nprobes;			
++	int32 active_time;		
++	int32 passive_time;		
++	int32 home_time;		
++	int32 channel_num;		
++	chanspec_t channel_list[1];	
++} wl_scan_params_t;
++#define WL_SCAN_PARAMS_FIXED_SIZE	OFFSETOF(wl_scan_params_t, channel_list)
++#define WL_SCAN_PARAMS_COUNT_MASK	0x0000ffff
++
+ #define WLC_CNTRY_BUF_SZ	4		
+ 
+ #define	CRYPTO_ALGO_OFF			0
+--- a/src/wl/sys/wl_cfg80211_hybrid.c
++++ b/src/wl/sys/wl_cfg80211_hybrid.c
+@@ -547,6 +547,48 @@
+ 	return 0;
+ }
+ 
++static chanspec_t wl_chan_to_scan_chanspec(struct ieee80211_channel *chan)
++{
++	chanspec_t chanspec = ieee80211_frequency_to_channel(chan->center_freq) &
++		WL_CHANSPEC_CHAN_MASK;
++
++	chanspec |= (chan->band == NL80211_BAND_2GHZ) ? WL_CHANSPEC_BAND_2G : WL_CHANSPEC_BAND_5G;
++	chanspec |= WL_CHANSPEC_BW_20;
++	return htodchanspec(chanspec);
++}
++
++/* WLC_SCAN with a bare SSID makes the firmware scan every channel, whatever cfg80211 asked for.
++ * Send the request's channels as 20 MHz chanspecs; no channels in the request is a full scan. */
++static s32 wl_scan_channels(struct net_device *ndev, struct wl_cfg80211_scan_req *sr,
++                            struct cfg80211_scan_request *request)
++{
++	u32 n_channels = request ? request->n_channels : 0;
++	size_t size = WL_SCAN_PARAMS_FIXED_SIZE + n_channels * sizeof(chanspec_t);
++	wl_scan_params_t *params;
++	u32 i;
++	s32 err;
++
++	params = kzalloc(size, GFP_KERNEL);
++	if (!params)
++		return -ENOMEM;
++
++	memcpy(&params->ssid, &sr->ssid, sizeof(params->ssid));
++	memset(&params->bssid, 0xff, ETHER_ADDR_LEN);
++	params->bss_type = DOT11_BSSTYPE_ANY;
++	params->scan_type = 0;
++	params->nprobes = htod32(-1);
++	params->active_time = htod32(-1);
++	params->passive_time = htod32(-1);
++	params->home_time = htod32(-1);
++	params->channel_num = htod32(n_channels & WL_SCAN_PARAMS_COUNT_MASK);
++	for (i = 0; i < n_channels; i++)
++		params->channel_list[i] = wl_chan_to_scan_chanspec(request->channels[i]);
++
++	err = wl_dev_ioctl(ndev, WLC_SCAN, params, size);
++	kfree(params);
++	return err;
++}
++
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0)
+ static s32
+ wl_cfg80211_scan(struct wiphy *wiphy,
+@@ -598,7 +640,7 @@
+ 		WL_ERR(("WLC_SET_PASSIVE_SCAN error (%d)\n", err));
+ 		goto scan_out;
+ 	}
+-	err = wl_dev_ioctl(ndev, WLC_SCAN, &sr->ssid, sizeof(sr->ssid));
++	err = wl_scan_channels(ndev, sr, request);
+ 	if (err) {
+ 		if (err == -EBUSY) {
+ 			WL_INF(("system busy : scan for \"%s\" "
