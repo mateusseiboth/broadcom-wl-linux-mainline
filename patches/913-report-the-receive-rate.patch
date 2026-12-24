@@ -1,0 +1,89 @@
+From: LineageOS for PCs
+Subject: [PATCH] wl: report the receive rate of the link
+
+wl_cfg80211_get_station() filled only the transmit rate (WLC_GET_RATE) and the signal, so
+nl80211 had no NL80211_STA_INFO_RX_BITRATE and Android showed no receive link speed. Read the
+access point's entry with the "sta_info" iovar, the same sta_info_t brcmfmac reads
+(brcmf_sta_info_le in fwil_types.h), and report the rate of its last received frame. An entry
+older than WL_STA_VER 3, shorter than the rate, or for another address leaves the rate out.
+---
+--- a/src/wl/sys/wl_cfg80211_hybrid.c
++++ b/src/wl/sys/wl_cfg80211_hybrid.c
+@@ -1585,6 +1585,51 @@
+ 	return err;
+ }
+ 
++/* The start of the firmware's sta_info_t, up to the receive rate (WL_STA_VER 3 and later). The
++ * "sta_info" iovar, with the station's address as its parameter, fills it. */
++struct wl_sta_info_rates {
++	u16 ver;
++	u16 len;
++	u16 cap;
++	u32 flags;
++	u32 idle;
++	u8 ea[ETHER_ADDR_LEN];
++	wl_rateset_t rateset;
++	u32 in;
++	u32 listen_interval_inms;
++	u32 tx_pkts;
++	u32 tx_failures;
++	u32 rx_ucast_pkts;
++	u32 rx_mcast_pkts;
++	u32 tx_rate;
++	u32 rx_rate;
++};
++
++/* The rate of the last frame received from the access point, in units of 100 kbps, or 0 when the
++ * firmware has none. WLC_GET_RATE gives only the transmit rate. */
++static u32
++wl_get_rx_rate(struct net_device *dev, const u8 *mac)
++{
++	struct wl_sta_info_rates *sta;
++	char *buf;
++	u32 len;
++	u32 rx_rate = 0;
++
++	buf = kzalloc(WLC_IOCTL_MEDLEN, GFP_KERNEL);
++	if (!buf)
++		return 0;
++	len = bcm_mkiovar("sta_info", (char *)mac, ETHER_ADDR_LEN, buf, WLC_IOCTL_MEDLEN);
++	if (len && !wl_dev_ioctl(dev, WLC_GET_VAR, buf, WLC_IOCTL_MEDLEN)) {
++		sta = (struct wl_sta_info_rates *)buf;
++		if (dtoh16(sta->ver) >= 3 && dtoh16(sta->len) >= sizeof(*sta) &&
++		    !memcmp(sta->ea, mac, ETHER_ADDR_LEN))
++			rx_rate = dtoh32(sta->rx_rate) / 100;
++	}
++	kfree(buf);
++	/* 802.11n stops at 600 Mbps: a larger value is not a rate. */
++	return rx_rate <= 6000 ? rx_rate : 0;
++}
++
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 16, 0)
+ static s32
+ wl_cfg80211_get_station(struct wiphy *wiphy, struct net_device *dev,
+@@ -1606,6 +1651,7 @@
+ 	scb_val_t scb_val;
+ 	int rssi;
+ 	s32 rate;
++	u32 rx_rate;
+ 	s32 err = 0;
+ 
+ 	if (memcmp(mac, wl->profile->bssid, ETHER_ADDR_LEN)) {
+@@ -1627,6 +1673,17 @@
+ 	}
+ 
+ 	if (test_bit(WL_STATUS_CONNECTED, &wl->status)) {
++		rx_rate = wl_get_rx_rate(dev, mac);
++		if (rx_rate) {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
++			sinfo->filled |= BIT(NL80211_STA_INFO_RX_BITRATE);
++#else
++			sinfo->filled |= STATION_INFO_RX_BITRATE;
++#endif
++			sinfo->rxrate.legacy = rx_rate;
++			WL_DBG(("Rx rate %u.%u Mbps\n", rx_rate / 10, rx_rate % 10));
++		}
++
+ 		memset(&scb_val, 0, sizeof(scb_val));
+ 		err = wl_dev_ioctl(dev, WLC_GET_RSSI, &scb_val, sizeof(scb_val_t));
+ 		if (err) {
