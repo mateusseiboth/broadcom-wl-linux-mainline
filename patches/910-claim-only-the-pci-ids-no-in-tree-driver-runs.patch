@@ -4,11 +4,13 @@ Subject: [PATCH] wl: claim only the PCI ids no in-tree driver runs
 The stock table matched every network controller (PCI class 0x0280): the module loaded
 for any Wi-Fi card (Intel, Realtek) and raced brcmfmac and brcmsmac on the Broadcom ones.
 The table now lists the chips only wl drives: BCM4311/4312/4321/4322 (ssb, their b43
-firmware cannot be shipped), BCM4331, BCM43142, BCM43217, BCM43131, BCM4352, BCM4360.
+firmware cannot be shipped), BCM4331, BCM43142, BCM43217, BCM43131, BCM4352, BCM4360, and
+the BCM43228 (N-PHY revision 16, radio 2057 revision 9) and its 2.4 GHz version BCM43227,
+which b43 runs only as 802.11g, without the periodic calibration of their N-PHY.
 ---
 --- a/src/wl/sys/wl_linux.c
 +++ b/src/wl/sys/wl_linux.c
-@@ -172,10 +172,36 @@
+@@ -172,10 +172,40 @@
  MODULE_DESCRIPTION("Broadcom-wl wireless driver [unmaintained, out-of-tree]");
  MODULE_LICENSE("MIXED/Proprietary");
  
@@ -16,7 +18,9 @@ firmware cannot be shipped), BCM4331, BCM43142, BCM43217, BCM43131, BCM4352, BCM
 + * The PCI ids this driver claims. The stock table matched every network controller (class 0x0280),
 + * Intel and Realtek Wi-Fi included, so the module loaded for any Wi-Fi card. Only the chips that no
 + * in-tree driver runs well are listed: the cards brcmfmac (PCIe parts such as 4350, 4356, 43602) and
-+ * brcmsmac (4313, 43224, 43225, 43227, 43228) drive are left to them.
++ * brcmsmac (4313, 43224, 43225) drive are left to them. The BCM43227 and BCM43228 are wl's: brcmsmac
++ * does not support them, and b43 runs them without 802.11n and without the periodic calibration of
++ * their N-PHY.
 + */
 +#define WL_PCI_DEVICE(id) { PCI_DEVICE(PCI_VENDOR_ID_BROADCOM, id) }
 +
@@ -34,6 +38,8 @@ firmware cannot be shipped), BCM4331, BCM43142, BCM43217, BCM43131, BCM4352, BCM
 +	WL_PCI_DEVICE(0x432c),	/* BCM4322 2.4 GHz */
 +	WL_PCI_DEVICE(0x432d),	/* BCM4322 5 GHz */
 +	WL_PCI_DEVICE(0x4331),	/* BCM4331 */
++	WL_PCI_DEVICE(0x4358),	/* BCM43227 */
++	WL_PCI_DEVICE(0x4359),	/* BCM43228 */
 +	WL_PCI_DEVICE(0x4360),	/* BCM4360 */
 +	WL_PCI_DEVICE(0x4365),	/* BCM43142 */
 +	WL_PCI_DEVICE(0x43a0),	/* BCM4360 802.11ac */
